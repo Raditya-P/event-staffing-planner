@@ -25,11 +25,20 @@ class RateLimitMiddleware:
         self.lock = threading.Lock()
 
     def _key(self, scope: Scope) -> str:
-        for name, value in scope.get("headers", []):
-            if name == b"authorization" and value.lower().startswith(b"bearer "):
-                return "t:" + hashlib.sha256(value[7:]).hexdigest()[:24]
+        hdrs = {name.lower(): value for name, value in scope.get("headers", [])}
+        auth = hdrs.get(b"authorization", b"")
+        if auth.lower().startswith(b"bearer "):
+            return "t:" + hashlib.sha256(auth[7:]).hexdigest()[:24]
         client = scope.get("client") or ("unknown", 0)
-        return "a:" + str(client[0])
+        ip = str(client[0])
+        if ip.startswith(("127.", "10.", "172.", "192.168.", "::1")):
+            cf_ip = hdrs.get(b"cf-connecting-ip", b"").decode("latin1").strip()
+            if cf_ip:
+                return "a:" + cf_ip[:64]
+            xff = hdrs.get(b"x-forwarded-for", b"").decode("latin1").split(",")[0].strip()
+            if xff:
+                return "a:" + xff[:64]
+        return "a:" + ip
 
     def _allow(self, key: str) -> float:
         """0 if allowed, else seconds until a token is available."""
@@ -84,7 +93,13 @@ class SecurityHeadersMiddleware:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 names = {k.lower() for k, _ in headers}
-                extra = [(b"x-content-type-options", b"nosniff"), (b"referrer-policy", b"strict-origin-when-cross-origin")]
+                extra = [
+                    (b"x-content-type-options", b"nosniff"),
+                    (b"referrer-policy", b"strict-origin-when-cross-origin"),
+                    (b"permissions-policy", b"camera=(), microphone=(), geolocation=(), payment=()"),
+                    (b"cross-origin-opener-policy", b"same-origin"),
+                    (b"cross-origin-resource-policy", b"same-origin"),
+                ]
                 ctype = dict((k.lower(), v) for k, v in headers).get(b"content-type", b"")
                 if ctype.startswith(b"text/html") and not path.startswith("/dev"):
                     extra += [(b"content-security-policy", PAGE_CSP.encode()), (b"x-frame-options", b"DENY")]

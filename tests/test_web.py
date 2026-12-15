@@ -17,6 +17,11 @@ def test_pages(client):
     app_page = client.get("/")
     assert "Staffing Planner" in app_page.text and "/static/app.js" in app_page.text
     assert "default-src 'self'" in app_page.headers["content-security-policy"]
+    assert app_page.headers["x-frame-options"] == "DENY"
+    assert app_page.headers["x-content-type-options"] == "nosniff"
+    assert "camera=()" in app_page.headers["permissions-policy"]
+    assert app_page.headers["cross-origin-opener-policy"] == "same-origin"
+    assert app_page.headers["cross-origin-resource-policy"] == "same-origin"
     welcome = client.get("/welcome").text
     assert "About this prototype" in welcome and "Synthetic data" in welcome
     assert "<script>" not in welcome  # strict CSP: no inline scripts on our own pages

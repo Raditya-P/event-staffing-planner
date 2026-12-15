@@ -1,5 +1,5 @@
 # Production image: one always-on process serving the dashboard, the API and /mcp.
-FROM python:3.12-slim
+FROM python:3.12-slim-bookworm
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -17,6 +17,48 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest
 
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Secret scan across full git history (gitleaks)
+        run: |
+          curl -sSL https://github.com/gitleaks/gitleaks/releases/download/v8.21.2/gitleaks_8.21.2_linux_x64.tar.gz | tar -xz gitleaks
+          ./gitleaks detect --source . --verbose --redact
+
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          python-version: "3.12"
+
+      - name: Python SAST (bandit)
+        run: uvx bandit -r src -ll -q
+
+      - name: Build image for vulnerability & SBOM scan
+        run: docker build -t forecast-mcp:scan .
+
+      - name: Container & dependency scan (trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: forecast-mcp:scan
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "0"
+
+      - name: Generate CycloneDX SBOM (syft)
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+          syft forecast-mcp:scan -o cyclonedx-json=sbom.cdx.json
+          python3 -c "import json; d=json.load(open('sbom.cdx.json')); assert d.get('bomFormat')=='CycloneDX'; print('SBOM components:', len(d.get('components',[])))"
+
+      - name: Upload CycloneDX SBOM artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom.cdx.json
+
   docker:
     # Builds the production image, checks that it starts and serves requests, and (on main, once the
     # registry is connected with deploy/azure.ps1 -ConnectGitHub) uploads it to the Azure registry.
