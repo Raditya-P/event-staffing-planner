@@ -40,12 +40,9 @@ jobs:
         run: docker build -t forecast-mcp:scan .
 
       - name: Container & dependency scan (trivy)
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: forecast-mcp:scan
-          severity: CRITICAL,HIGH
-          ignore-unfixed: true
-          exit-code: "0"
+        run: |
+          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          trivy image --severity CRITICAL,HIGH --ignore-unfixed forecast-mcp:scan
 
       - name: Generate CycloneDX SBOM (syft)
         run: |
